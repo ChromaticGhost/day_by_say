@@ -3,6 +3,8 @@ import SwiftData
 
 @main
 struct DayBySayApp: App {
+    @StateObject private var languageSettings = LanguageSettings()
+
     var sharedModelContainer: ModelContainer = {
         let schema = Schema([
             ConversationSession.self,
@@ -24,18 +26,19 @@ struct DayBySayApp: App {
                     .tabItem {
                         Label("Live Listen", systemImage: "mic.fill")
                     }
-                
+
                 AIChatPracticeView()
                     .tabItem {
                         Label("AI Chat", systemImage: "bubble.left.and.bubble.right.fill")
                     }
-                
+
                 WordBankDeckView()
                     .tabItem {
                         Label("Word Bank", systemImage: "star.fill")
                     }
             }
             .tint(.blue)
+            .environmentObject(languageSettings)
         }
         .modelContainer(sharedModelContainer)
     }

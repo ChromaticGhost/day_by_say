@@ -1,42 +1,76 @@
 import SwiftUI
 
 /// Main AI Conversation Practice screen.
-/// Features starter scenario prompts, interactive word tapping, and expandable word inspection popups.
+/// Features starter scenario prompts, interactive word tapping, and expandable word inspection popups
+/// in any chosen target language with explanations in the user's native language.
 public struct AIChatPracticeView: View {
+    @EnvironmentObject private var languageSettings: LanguageSettings
     @StateObject private var chatService = GeminiChatService()
     @StateObject private var speechSynthesizer = SpeechSynthesizerService()
     @StateObject private var speechRecognizer = SpeechRecognizerService()
-    
+
     @State private var inputText: String = ""
-    @State private var selectedLanguage: TargetLanguage = .simplifiedChinese
     @State private var showingLanguageSheet: Bool = false
     @State private var showingScenarioSheet: Bool = false
-    
+    @State private var hasInitializedLanguage: Bool = false
+
     // Popup state for tapped word inspection
     @State private var inspectedWord: WordInspection? = nil
     @State private var isInspectingWord: Bool = false
-    
+
     public init() {}
-    
+
+    private var learningLanguage: AppLanguage {
+        languageSettings.learningLanguage
+    }
+
+    private var nativeLanguage: AppLanguage {
+        languageSettings.nativeLanguage
+    }
+
     public var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 // Top Scenario Picker Bar
                 scenarioSelectorBar
-                
+
                 Divider()
-                
+
                 // Chat Messages Feed
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(spacing: 12) {
                             // Scenario Info Header Card
                             scenarioBannerCard
-                            
+
+                            // Error Banner if needed
+                            if let error = chatService.errorMessage ?? speechRecognizer.errorMessage {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .foregroundColor(.orange)
+                                    Text(error)
+                                        .font(.system(size: 13, weight: .medium))
+                                        .foregroundColor(.primary)
+                                    Spacer()
+                                    Button {
+                                        chatService.errorMessage = nil
+                                        speechRecognizer.errorMessage = nil
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .foregroundColor(.secondary)
+                                    }
+                                }
+                                .padding(12)
+                                .background(Color.orange.opacity(0.14))
+                                .cornerRadius(12)
+                                .padding(.horizontal, 16)
+                            }
+
                             // Message Bubbles
                             ForEach(chatService.messages) { msg in
                                 InteractiveMessageBubble(
                                     message: msg,
+                                    learningLanguage: learningLanguage,
                                     speechSynthesizer: speechSynthesizer,
                                     onWordTapped: { word, sentence in
                                         handleWordTap(word: word, contextSentence: sentence)
@@ -44,7 +78,7 @@ public struct AIChatPracticeView: View {
                                 )
                                 .id(msg.id)
                             }
-                            
+
                             // AI Generating indicator
                             if chatService.isSending {
                                 HStack(spacing: 8) {
@@ -61,7 +95,7 @@ public struct AIChatPracticeView: View {
                         }
                         .padding(.vertical, 12)
                     }
-                    .onChange(of: chatService.messages.count) { _ in
+                    .onChange(of: chatService.messages.count) { _, _ in
                         if let lastId = chatService.messages.last?.id {
                             withAnimation(.easeOut(duration: 0.25)) {
                                 proxy.scrollTo(lastId, anchor: .bottom)
@@ -69,13 +103,13 @@ public struct AIChatPracticeView: View {
                         }
                     }
                 }
-                
+
                 Divider()
-                
+
                 // Bottom Input & Voice Bar
                 chatInputBar
             }
-            .navigationTitle("AI Conversation / 对话练习")
+            .navigationTitle("AI Chat")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -89,46 +123,52 @@ public struct AIChatPracticeView: View {
                         }
                     }
                 }
-                
+
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
+                    LanguagePairButton(languageSettings: languageSettings) {
                         showingLanguageSheet = true
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text(selectedLanguage.flagEmoji)
-                            Text(selectedLanguage.displayName)
-                                .font(.system(size: 13, weight: .semibold))
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Color.secondary.opacity(0.12))
-                        .clipShape(Capsule())
                     }
                 }
             }
-            // Word Inspection Popup Sheet
             .sheet(item: $inspectedWord) { item in
                 WordInspectionPopup(
                     inspection: item,
+                    learningLanguage: learningLanguage,
+                    nativeLanguage: nativeLanguage,
                     speechSynthesizer: speechSynthesizer,
                     onDismiss: { inspectedWord = nil }
                 )
                 .presentationDetents([.height(340), .large])
                 .presentationDragIndicator(.visible)
             }
-            // Scenario Selection Modal
             .sheet(isPresented: $showingScenarioSheet) {
                 scenarioSelectionSheet
             }
-            // Language Selection Modal
             .sheet(isPresented: $showingLanguageSheet) {
-                languageSelectionSheet
+                LanguageSettingsSheet(languageSettings: languageSettings)
+            }
+            .onAppear {
+                speechRecognizer.updateLanguage(learningLanguage)
+                if !hasInitializedLanguage {
+                    hasInitializedLanguage = true
+                    chatService.resetScenario(
+                        to: chatService.activeScenario,
+                        learningLanguage: learningLanguage
+                    )
+                }
+            }
+            .onChange(of: languageSettings.learningLanguage) { _, newLanguage in
+                speechRecognizer.updateLanguage(newLanguage)
+                chatService.resetScenario(
+                    to: chatService.activeScenario,
+                    learningLanguage: newLanguage
+                )
             }
         }
     }
-    
+
     // MARK: - Scenario Selector Bar
-    
+
     private var scenarioSelectorBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
@@ -136,7 +176,10 @@ public struct AIChatPracticeView: View {
                     let isSelected = chatService.activeScenario.id == scenario.id
                     Button {
                         withAnimation {
-                            chatService.resetScenario(to: scenario)
+                            chatService.resetScenario(
+                                to: scenario,
+                                learningLanguage: learningLanguage
+                            )
                         }
                     } label: {
                         HStack(spacing: 6) {
@@ -160,7 +203,7 @@ public struct AIChatPracticeView: View {
         }
         .background(Color(uiColor: .systemBackground))
     }
-    
+
     private var scenarioBannerCard: some View {
         HStack(spacing: 12) {
             Image(systemName: chatService.activeScenario.icon)
@@ -169,21 +212,24 @@ public struct AIChatPracticeView: View {
                 .frame(width: 44, height: 44)
                 .background(Color.blue.opacity(0.12))
                 .clipShape(Circle())
-            
+
             VStack(alignment: .leading, spacing: 2) {
-                Text(chatService.activeScenario.title)
-                    .font(.system(size: 16, weight: .bold))
+                Text("\(chatService.activeScenario.title) (\(learningLanguage.flagEmoji) \(learningLanguage.englishName))")
+                    .font(.system(size: 15, weight: .bold))
                     .foregroundColor(.primary)
                 Text("Roleplaying with: \(chatService.activeScenario.roleplayPersona)")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundColor(.secondary)
             }
-            
+
             Spacer()
-            
+
             Button("Reset") {
                 withAnimation {
-                    chatService.resetScenario(to: chatService.activeScenario)
+                    chatService.resetScenario(
+                        to: chatService.activeScenario,
+                        learningLanguage: learningLanguage
+                    )
                 }
             }
             .font(.system(size: 12, weight: .semibold))
@@ -199,9 +245,9 @@ public struct AIChatPracticeView: View {
         .padding(.horizontal, 16)
         .padding(.bottom, 6)
     }
-    
+
     // MARK: - Bottom Input Bar
-    
+
     private var chatInputBar: some View {
         VStack(spacing: 0) {
             if speechRecognizer.isRecording {
@@ -209,7 +255,7 @@ public struct AIChatPracticeView: View {
                     Circle()
                         .fill(Color.red)
                         .frame(width: 10, height: 10)
-                    Text("Listening to your voice... / 正在聆听...")
+                    Text("Listening in \(learningLanguage.englishName)...")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(.red)
                     Spacer()
@@ -217,9 +263,8 @@ public struct AIChatPracticeView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
             }
-            
+
             HStack(alignment: .center, spacing: 10) {
-                // Microphone Voice Input Button
                 Button {
                     toggleSpeechInput()
                 } label: {
@@ -231,9 +276,8 @@ public struct AIChatPracticeView: View {
                         .clipShape(Circle())
                 }
                 .buttonStyle(.plain)
-                
-                // Text Field
-                TextField("Type or speak your reply...", text: $inputText)
+
+                TextField("Reply in \(learningLanguage.englishName)...", text: $inputText)
                     .font(.system(size: 16))
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
@@ -243,8 +287,7 @@ public struct AIChatPracticeView: View {
                     .onSubmit {
                         sendMessage()
                     }
-                
-                // Send Button
+
                 Button {
                     sendMessage()
                 } label: {
@@ -260,14 +303,17 @@ public struct AIChatPracticeView: View {
         }
         .background(Color(uiColor: .systemBackground))
     }
-    
-    // MARK: - Sheets
-    
+
+    // MARK: - Scenario Selection Sheet
+
     private var scenarioSelectionSheet: some View {
         NavigationStack {
             List(ChatScenario.defaultScenarios) { scenario in
                 Button {
-                    chatService.resetScenario(to: scenario)
+                    chatService.resetScenario(
+                        to: scenario,
+                        learningLanguage: learningLanguage
+                    )
                     showingScenarioSheet = false
                 } label: {
                     HStack(spacing: 14) {
@@ -277,23 +323,18 @@ public struct AIChatPracticeView: View {
                             .frame(width: 40, height: 40)
                             .background(Color.blue.opacity(0.12))
                             .clipShape(Circle())
-                        
+
                         VStack(alignment: .leading, spacing: 3) {
-                            HStack {
-                                Text(scenario.title)
-                                    .font(.system(size: 16, weight: .bold))
-                                    .foregroundColor(.primary)
-                                Text(scenario.nativeTitle)
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundColor(.secondary)
-                            }
-                            Text(scenario.roleplayPersona)
-                                .font(.system(size: 13))
+                            Text(scenario.title)
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundColor(.primary)
+                            Text(scenario.subtitle)
+                                .font(.system(size: 13, weight: .medium))
                                 .foregroundColor(.secondary)
                         }
-                        
+
                         Spacer()
-                        
+
                         if chatService.activeScenario.id == scenario.id {
                             Image(systemName: "checkmark")
                                 .foregroundColor(.blue)
@@ -303,7 +344,7 @@ public struct AIChatPracticeView: View {
                     .padding(.vertical, 4)
                 }
             }
-            .navigationTitle("Select Scenario / 选择场景")
+            .navigationTitle("Select Scenario")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -316,56 +357,23 @@ public struct AIChatPracticeView: View {
         }
         .presentationDetents([.medium])
     }
-    
-    private var languageSelectionSheet: some View {
-        NavigationStack {
-            List(TargetLanguage.allCases) { language in
-                Button {
-                    selectedLanguage = language
-                    showingLanguageSheet = false
-                } label: {
-                    HStack(spacing: 12) {
-                        Text(language.flagEmoji)
-                            .font(.system(size: 24))
-                        Text(language.displayName)
-                            .font(.system(size: 17, weight: .medium))
-                            .foregroundColor(.primary)
-                        Spacer()
-                        if selectedLanguage == language {
-                            Image(systemName: "checkmark")
-                                .foregroundColor(.blue)
-                                .fontWeight(.bold)
-                        }
-                    }
-                    .padding(.vertical, 6)
-                }
-            }
-            .navigationTitle("Native Language / 母语设置")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") {
-                        showingLanguageSheet = false
-                    }
-                    .fontWeight(.bold)
-                }
-            }
-        }
-        .presentationDetents([.medium])
-    }
-    
+
     // MARK: - Actions
-    
+
     private func sendMessage() {
         let text = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         inputText = ""
-        
+
         Task {
-            await chatService.sendUserMessage(text, targetLanguage: selectedLanguage)
+            await chatService.sendUserMessage(
+                text,
+                learningLanguage: learningLanguage,
+                nativeLanguage: nativeLanguage
+            )
         }
     }
-    
+
     private func toggleSpeechInput() {
         if speechRecognizer.isRecording {
             speechRecognizer.stopRecording()
@@ -376,21 +384,22 @@ public struct AIChatPracticeView: View {
             Task {
                 let granted = await speechRecognizer.requestAuthorization()
                 if granted {
-                    speechRecognizer.startRecording()
+                    speechRecognizer.startRecording(for: learningLanguage)
                 }
             }
         }
     }
-    
+
     private func handleWordTap(word: String, contextSentence: String) {
         guard !isInspectingWord else { return }
         isInspectingWord = true
-        
+
         Task {
             let result = await chatService.inspectWord(
                 term: word,
                 in: contextSentence,
-                targetLanguage: selectedLanguage
+                learningLanguage: learningLanguage,
+                nativeLanguage: nativeLanguage
             )
             self.inspectedWord = result
             self.isInspectingWord = false

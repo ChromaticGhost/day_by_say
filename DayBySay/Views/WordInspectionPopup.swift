@@ -5,58 +5,55 @@ import SwiftData
 /// Shows definition and usage case initially, with practical examples and cultural tips revealed upon expanding.
 public struct WordInspectionPopup: View {
     public let inspection: WordInspection
+    public let learningLanguage: AppLanguage
+    public let nativeLanguage: AppLanguage
     @ObservedObject public var speechSynthesizer: SpeechSynthesizerService
     public let onDismiss: () -> Void
-    
+
     @Environment(\.modelContext) private var modelContext
     @Query private var savedCards: [VocabularyCard]
-    
+
     @State private var isExpanded: Bool = false
     @State private var justAdded: Bool = false
-    
+
     public init(
         inspection: WordInspection,
+        learningLanguage: AppLanguage,
+        nativeLanguage: AppLanguage,
         speechSynthesizer: SpeechSynthesizerService,
         onDismiss: @escaping () -> Void
     ) {
         self.inspection = inspection
+        self.learningLanguage = learningLanguage
+        self.nativeLanguage = nativeLanguage
         self.speechSynthesizer = speechSynthesizer
         self.onDismiss = onDismiss
     }
-    
+
     private var isAlreadyInWordBank: Bool {
         justAdded || savedCards.contains {
-            $0.englishTerm.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ==
+            $0.learningLanguageCode == learningLanguage.rawValue &&
+            $0.term.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ==
             inspection.term.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         }
     }
-    
+
     public var body: some View {
         VStack(spacing: 0) {
-            // Drag indicator bar
             Capsule()
                 .fill(Color.secondary.opacity(0.3))
                 .frame(width: 44, height: 5)
                 .padding(.top, 12)
                 .padding(.bottom, 8)
-            
+
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    // MARK: - Header: Term, IPA, and Audio Pronunciation
                     headerRow
-                    
                     Divider()
-                    
-                    // MARK: - Compact Content: Definition & Usage Case
                     compactContentSection
-                    
-                    // MARK: - "Add to Word Bank" Action Button
                     addToWordBankButton
-                    
-                    // MARK: - Expandable Section Toggle Button
                     expandToggleButton
-                    
-                    // MARK: - Expanded Details (Practical Examples & Cultural Tips)
+
                     if isExpanded {
                         expandedContentSection
                             .transition(.opacity.combined(with: .move(edge: .top)))
@@ -69,9 +66,9 @@ public struct WordInspectionPopup: View {
         .background(Color(uiColor: .systemBackground))
         .animation(.spring(response: 0.35, dampingFraction: 0.8), value: isExpanded)
     }
-    
+
     // MARK: - Subviews
-    
+
     private var headerRow: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
@@ -79,7 +76,7 @@ public struct WordInspectionPopup: View {
                     Text(inspection.term)
                         .font(.system(size: 26, weight: .bold, design: .rounded))
                         .foregroundColor(.primary)
-                    
+
                     Text(inspection.partOfSpeech.uppercased())
                         .font(.system(size: 11, weight: .bold))
                         .padding(.horizontal, 8)
@@ -88,19 +85,18 @@ public struct WordInspectionPopup: View {
                         .foregroundColor(.blue)
                         .clipShape(Capsule())
                 }
-                
+
                 Text(inspection.phoneticIpa)
                     .font(.system(size: 15, weight: .medium, design: .monospaced))
                     .foregroundColor(.secondary)
             }
-            
+
             Spacer()
-            
+
             // Audio Controls (Normal & Slow "Turtle" speed)
             HStack(spacing: 8) {
-                // Slow speech button
                 Button {
-                    speechSynthesizer.speakSlowly(inspection.term)
+                    speechSynthesizer.speakSlowly(inspection.term, in: learningLanguage)
                 } label: {
                     VStack(spacing: 2) {
                         Image(systemName: "tortoise.fill")
@@ -115,10 +111,9 @@ public struct WordInspectionPopup: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Speak slowly")
-                
-                // Normal speech button
+
                 Button {
-                    speechSynthesizer.speakEnglish(inspection.term)
+                    speechSynthesizer.speak(inspection.term, in: learningLanguage)
                 } label: {
                     Image(systemName: "speaker.wave.2.fill")
                         .font(.system(size: 20, weight: .semibold))
@@ -133,21 +128,20 @@ public struct WordInspectionPopup: View {
             }
         }
     }
-    
+
     private var compactContentSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            // 1. Meaning / Definition
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
                     Image(systemName: "character.book.closed.fill")
                         .foregroundColor(.blue)
                         .font(.system(size: 14))
-                    Text("Definition / 释义")
+                    Text("Definition (\(nativeLanguage.shortName))")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundColor(.secondary)
                         .textCase(.uppercase)
                 }
-                
+
                 Text(inspection.definition)
                     .font(.system(size: 18, weight: .semibold, design: .rounded))
                     .foregroundColor(.primary)
@@ -156,29 +150,28 @@ public struct WordInspectionPopup: View {
                     .background(Color.blue.opacity(0.08))
                     .cornerRadius(12)
             }
-            
-            // 2. Usage Case in this Conversation
+
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
                     Image(systemName: "quote.bubble.fill")
                         .foregroundColor(.purple)
                         .font(.system(size: 14))
-                    Text("Usage in Conversation / 实际语境")
+                    Text("Usage in Conversation")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundColor(.secondary)
                         .textCase(.uppercase)
                 }
-                
+
                 HStack(alignment: .top, spacing: 10) {
                     Button {
-                        speechSynthesizer.speakEnglish(inspection.contextSentence)
+                        speechSynthesizer.speak(inspection.contextSentence, in: learningLanguage)
                     } label: {
                         Image(systemName: "play.circle.fill")
                             .font(.system(size: 22))
                             .foregroundColor(.purple)
                     }
                     .buttonStyle(.plain)
-                    
+
                     Text("\"\(inspection.contextSentence)\"")
                         .font(.system(size: 15, weight: .medium))
                         .foregroundColor(.primary)
@@ -191,7 +184,7 @@ public struct WordInspectionPopup: View {
             }
         }
     }
-    
+
     private var addToWordBankButton: some View {
         Button {
             addToWordBank()
@@ -199,7 +192,7 @@ public struct WordInspectionPopup: View {
             HStack(spacing: 8) {
                 Image(systemName: isAlreadyInWordBank ? "checkmark.circle.fill" : "star.fill")
                     .font(.system(size: 17, weight: .semibold))
-                Text(isAlreadyInWordBank ? "Saved in Word Bank / 已加入生词本" : "Add to Word Bank / 收藏到生词本")
+                Text(isAlreadyInWordBank ? "Saved in Word Bank" : "Add to Word Bank")
                     .font(.system(size: 16, weight: .bold))
             }
             .foregroundColor(isAlreadyInWordBank ? .green : .white)
@@ -215,7 +208,7 @@ public struct WordInspectionPopup: View {
         .buttonStyle(.plain)
         .disabled(isAlreadyInWordBank)
     }
-    
+
     private var expandToggleButton: some View {
         Button {
             withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
@@ -237,26 +230,25 @@ public struct WordInspectionPopup: View {
         }
         .buttonStyle(.plain)
     }
-    
+
     private var expandedContentSection: some View {
         VStack(alignment: .leading, spacing: 16) {
-            // 1. Practical Examples
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
                     Image(systemName: "lightbulb.fill")
                         .foregroundColor(.orange)
                         .font(.system(size: 14))
-                    Text("Practical Everyday Examples / 实用例句")
+                    Text("Practical Everyday Examples")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundColor(.secondary)
                         .textCase(.uppercase)
                 }
-                
+
                 VStack(spacing: 8) {
                     ForEach(inspection.practicalExamples, id: \.self) { example in
                         HStack(alignment: .top, spacing: 10) {
                             Button {
-                                speechSynthesizer.speakEnglish(example)
+                                speechSynthesizer.speak(example, in: learningLanguage)
                             } label: {
                                 Image(systemName: "speaker.wave.1.fill")
                                     .font(.system(size: 16))
@@ -264,11 +256,11 @@ public struct WordInspectionPopup: View {
                                     .padding(.top, 2)
                             }
                             .buttonStyle(.plain)
-                            
+
                             Text(example)
                                 .font(.system(size: 15, weight: .medium))
                                 .foregroundColor(.primary)
-                            
+
                             Spacer()
                         }
                         .padding(10)
@@ -277,19 +269,18 @@ public struct WordInspectionPopup: View {
                     }
                 }
             }
-            
-            // 2. Cultural / Practical Etiquette Tip
+
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
                     Image(systemName: "info.bubble.fill")
                         .foregroundColor(.teal)
                         .font(.system(size: 14))
-                    Text("Cultural & Etiquette Tip / 文化与背景常识")
+                    Text("Cultural & Etiquette Tip")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundColor(.secondary)
                         .textCase(.uppercase)
                 }
-                
+
                 Text(inspection.culturalTip)
                     .font(.system(size: 15, weight: .regular))
                     .foregroundColor(.primary)
@@ -302,34 +293,30 @@ public struct WordInspectionPopup: View {
         }
         .padding(.top, 4)
     }
-    
+
     // MARK: - Actions
-    
+
     private func addToWordBank() {
         guard !isAlreadyInWordBank else { return }
-        
+
         let newCard = VocabularyCard(
-            englishTerm: inspection.term,
+            term: inspection.term,
             phoneticIpa: inspection.phoneticIpa,
             partOfSpeech: inspection.partOfSpeech,
-            targetLanguageCode: "zh-Hans",
+            learningLanguageCode: learningLanguage.rawValue,
+            nativeLanguageCode: nativeLanguage.rawValue,
             translatedMeaning: inspection.definition,
             contextSentence: inspection.contextSentence,
             culturalExplanation: inspection.culturalTip
         )
-        
-        newCard.repetitionCount = 0
-        newCard.intervalDays = 1
-        newCard.easeFactor = 2.5
-        newCard.nextDueAt = Date()
-        
+
         modelContext.insert(newCard)
         try? modelContext.save()
-        
+
         withAnimation {
             justAdded = true
         }
-        
+
         let generator = UINotificationFeedbackGenerator()
         generator.notificationOccurred(.success)
     }
